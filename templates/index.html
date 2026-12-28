@@ -155,10 +155,14 @@
         <canvas id="latencyChart"></canvas>
 
     </div>
-
+<script id="latencyData" type="application/json">
+    {{ history | default({}) | tojson }}
+</script>
     <script>
 
-        const latencyHistory = {{ history | default({}) | tojson }};
+       const latencyHistory = JSON.parse(
+    document.getElementById("latencyData").textContent
+);
 
         const colors = [
             "#38bdf8",
