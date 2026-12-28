@@ -7,8 +7,9 @@ DB_PATH = Path(__file__).parent / "netwatch.db"
 
 def init_database():
     conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
 
-    conn.execute("""
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS network_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT,
@@ -25,16 +26,19 @@ def init_database():
 
 def save_results(devices):
     conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    timestamp = datetime.now(timezone.utc).isoformat()
 
     for device in devices:
         latency = device["latency"]
 
-        if latency == "N/A":
+        try:
+            latency = float(str(latency).replace("ms", "").strip())
+        except (ValueError, TypeError):
             latency = None
-        else:
-            latency = float(latency.replace(" ms", ""))
 
-        conn.execute("""
+        cursor.execute("""
             INSERT INTO network_logs
             (name, ip, status, latency, timestamp)
             VALUES (?, ?, ?, ?, ?)
@@ -43,7 +47,7 @@ def save_results(devices):
             device["ip"],
             device["status"],
             latency,
-            datetime.now(timezone.utc).isoformat()
+            timestamp
         ))
 
     conn.commit()
@@ -52,29 +56,58 @@ def save_results(devices):
 
 def get_history():
     conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
 
-    names = conn.execute(
-        "SELECT DISTINCT name FROM network_logs"
-    ).fetchall()
+    cursor.execute("""
+        SELECT DISTINCT name FROM network_logs
+    """)
 
+    names = cursor.fetchall()
     history = {}
 
     for (name,) in names:
-        rows = conn.execute("""
+        cursor.execute("""
             SELECT timestamp, latency
             FROM network_logs
             WHERE name = ?
             ORDER BY id DESC
             LIMIT 20
-        """, (name,)).fetchall()
+        """, (name,))
 
-        history[name] = [
-            {
-                "x": datetime.fromisoformat(timestamp).timestamp() * 1000,
+        rows = cursor.fetchall()
+        rows.reverse()
+
+        history[name] = []
+
+        for timestamp, latency in rows:
+            dt = datetime.fromisoformat(timestamp)
+
+            history[name].append({
+                "x": dt.timestamp() * 1000,
                 "y": latency
-            }
-            for timestamp, latency in reversed(rows)
-        ]
+            })
 
     conn.close()
     return history
+
+
+def get_uptime():
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT name,
+        ROUND(
+            100.0 * SUM(
+                CASE WHEN status = 'ONLINE'
+                THEN 1 ELSE 0 END
+            ) / COUNT(*), 2
+        )
+        FROM network_logs
+        GROUP BY name
+    """)
+
+    results = cursor.fetchall()
+    conn.close()
+
+    return dict(results)
