@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="10">
+
+    <title>NetWatch Dashboard</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+    <style>
+        body {
+            background: #0f172a;
+            color: white;
+            font-family: Arial, sans-serif;
+            padding: 40px;
+        }
+
+        .cards {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin: 30px 0;
+        }
+
+        .card {
+            background: #1e293b;
+            padding: 25px;
+            border-radius: 12px;
+            flex: 1;
+            text-align: center;
+        }
+
+        .card h3 {
+            color: #94a3b8;
+            font-size: 16px;
+        }
+
+        .card h1 {
+            font-size: 36px;
+        }
+
+        .card:first-child {
+            color: #38bdf8;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #1e293b;
+        }
+
+        th, td {
+            padding: 18px;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+
+        .online {
+            color: #22c55e;
+        }
+
+        .offline {
+            color: #ef4444;
+        }
+
+        .chart-container {
+            background: #1e293b;
+            padding: 25px;
+            margin-top: 30px;
+            border-radius: 12px;
+        }
+
+        .subtitle {
+            color: #94a3b8;
+        }
+
+        .live {
+            color: #22c55e;
+        }
+
+        .chart-message {
+            color: #f59e0b;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>NetWatch</h1>
+
+    <p class="subtitle">
+        Network Monitoring Dashboard
+    </p>
+
+    <p class="live">
+        ● Live Monitoring | Refreshes every 10 seconds
+    </p>
+
+    <div class="cards">
+
+        <div class="card">
+            <h3>Total Devices</h3>
+            <h1>{{ devices | length }}</h1>
+        </div>
+
+        <div class="card online">
+            <h3>Online</h3>
+            <h1>{{ devices | selectattr('status', 'equalto', 'ONLINE') | list | length }}</h1>
+        </div>
+
+        <div class="card offline">
+            <h3>No Response</h3>
+            <h1>{{ devices | selectattr('status', 'equalto', 'NO RESPONSE') | list | length }}</h1>
+        </div>
+
+    </div>
+
+    <h2>Device Status</h2>
+
+    <table>
+
+        <tr>
+            <th>Device</th>
+            <th>IP Address</th>
+            <th>Status</th>
+            <th>Latency</th>
+        </tr>
+
+        {% for device in devices %}
+
+        <tr>
+            <td>{{ device.name }}</td>
+            <td>{{ device.ip }}</td>
+
+            <td class="{{ 'online' if device.status == 'ONLINE' else 'offline' }}">
+                {{ device.status }}
+            </td>
+
+            <td>{{ device.latency }}</td>
+        </tr>
+
+        {% endfor %}
+
+    </table>
+
+    <div class="chart-container">
+
+        <h2>Network Latency History</h2>
+
+        <p id="chartMessage" class="chart-message"></p>
+
+        <canvas id="latencyChart"></canvas>
+
+    </div>
+
+    <script>
+
+        const latencyHistory = {{ history | default({}) | tojson }};
+
+        const colors = [
+            "#38bdf8",
+            "#22c55e",
+            "#f59e0b"
+        ];
+
+        const datasets = Object.keys(latencyHistory).map((name, i) => ({
+            label: name,
+            data: latencyHistory[name],
+            borderColor: colors[i % colors.length],
+            tension: 0.3,
+            spanGaps: false
+        }));
+
+        const message = document.getElementById("chartMessage");
+
+        if (typeof Chart === "undefined") {
+
+            message.textContent = "Chart.js could not load. Check your internet connection.";
+
+        } else if (datasets.length === 0) {
+
+            message.textContent = "No historical data received. Check app.py and database.py.";
+
+        } else {
+
+            new Chart(document.getElementById("latencyChart"), {
+
+                type: "line",
+
+                data: {
+                    datasets: datasets
+                },
+
+                options: {
+                    responsive: true,
+
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: "white"
+                            }
+                        }
+                    },
+
+                    scales: {
+                        x: {
+                            type: "linear",
+
+                            ticks: {
+                                color: "white",
+
+                                callback: value =>
+                                    new Date(value).toLocaleTimeString()
+                            }
+                        },
+
+                        y: {
+                            beginAtZero: true,
+
+                            ticks: {
+                                color: "white"
+                            },
+
+                            title: {
+                                display: true,
+                                text: "Latency (ms)",
+                                color: "white"
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+    </script>
+
+<div class="chart-container">
+
+    <h2>Device Availability</h2>
+
+    {% for name, percentage in uptime.items() %}
+
+        <p>{{ name }} - {{ percentage }}%</p>
+
+        <progress
+            value="{{ percentage }}"
+            max="100"
+            style="width:100%; height:20px; accent-color:#22c55e;">
+        </progress>
+
+    {% endfor %}
+
+</div>
+</body>
+{% set offline_devices = devices | selectattr('status', 'equalto', 'NO RESPONSE') | list %}
+
+{% if offline_devices %}
+
+    <div style="background:#450a0a;
+                border:1px solid #ef4444;
+                padding:20px;
+                border-radius:12px;
+                margin:20px 0;">
+
+        <h3 style="color:#ef4444;">
+            ⚠ Network Alert
+        </h3>
+
+        {% for device in offline_devices %}
+
+            <p>
+                {{ device.name }} ({{ device.ip }})
+                is not responding.
+            </p>
+
+        {% endfor %}
+
+    </div>
+
+{% else %}
+
+    <div style="background:#052e16;
+                border:1px solid #22c55e;
+                padding:20px;
+                border-radius:12px;
+                margin:20px 0;">
+
+        <p style="color:#22c55e;">
+            ✓ All monitored devices are responding.
+        </p>
+
+    </div>
+
+{% endif %}
+<div class="cards"></div>
+
+</html>
